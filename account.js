@@ -1,7 +1,7 @@
 (() => {
     'use strict';
     const URL = 'https://anlxihexciiyfgywcpjc.supabase.co', PUBLIC_KEY = 'sb_publishable_UcDDCHMQOgcwZnbtm0-lDw_0jVxk6wL';
-const client=window.supabase?.createClient(URL,PUBLIC_KEY),redirectTo='https://kamila172002-ctrl.github.io/pet-health/';
+const client=window.supabase?.createClient(URL,PUBLIC_KEY),redirectTo=location.origin==='https://mylapy.pages.dev'?'https://mylapy.pages.dev/':'https://kamila172002-ctrl.github.io/pet-health/';
 const notice=t=>$('notice').textContent=t;
 let generation=0,cacheKey='',version=null,base=null,dirty=false,busy=false,snapshot=null,timer,conflict=null,initialized=false,imported=false;
 const norm=v=>v&&typeof v==='object'?Array.isArray(v)?v.map(norm):Object.fromEntries(Object.keys(v).sort().map(k=>[k,norm(v[k])])):v;
@@ -180,4 +180,44 @@ if(client){
  }},0))
 }else {activate(null);$('account').disabled=true;}
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='127.0.0.1'))navigator.serviceWorker.register('./worker.js').catch(()=>{});
+// Guest transfer is initiated by a click on the old site. No tokens or URL payloads.
+const oldSite='https://kamila172002-ctrl.github.io',newSite='https://mylapy.pages.dev';
+const migration=$('moveSite');
+if(location.origin===oldSite){
+ migration.hidden=false;
+ migration.onclick=()=>{
+ if(!ready||dirty||conflict){alert('Сначала дождитесь сохранения дневника в аккаунте.');return}
+ if(member||!state.pets.length){window.open(newSite+'/','_blank','noopener');return}
+ if(!confirm('Скопировать гостевые записи и фото на mylapy.pages.dev? Оригиналы останутся здесь.'))return;
+ const target=window.open(newSite+'/#transfer','_blank');
+ if(!target){alert('Разрешите открытие новой вкладки для переноса.');return}
+ const payload=structuredClone(state);
+ function send(e){
+ if(e.source!==target||e.origin!==newSite||e.data!=='lapy-ready')return;
+ window.removeEventListener('message',send);
+ target.postMessage({type:'lapy-import',payload},newSite);
+ }
+ window.addEventListener('message',send);
+ setTimeout(()=>window.removeEventListener('message',send),90000);
+ };
+}
+if(location.origin===newSite&&location.hash==='#transfer'&&window.opener){
+ const from=window.opener;
+ function receive(e){
+ if(e.source!==from||e.origin!==oldSite||e.data?.type!=='lapy-import')return;
+ window.removeEventListener('message',receive);
+ const data=e.data.payload;
+ if(!validState(data)||!ready||conflict){alert('Перенос недоступен. Данные остались на прежнем сайте.');return}
+ const pets=data.pets.filter(p=>!pet(p.id)),entries=data.records.filter(r=>!record(r.id));
+ const changed=data.pets.some(p=>pet(p.id)&&!same(p,pet(p.id)))||data.records.some(r=>record(r.id)&&!same(r,record(r.id)));
+ if(!pets.length&&!entries.length){alert(changed?'Есть разные версии одних записей. Обе сохранены на своих сайтах.':'Все записи уже здесь.');location.hash='home';return}
+ if(confirm('Добавить '+(member?'в аккаунт':'в этот браузер')+' питомцев: '+pets.length+', записей: '+entries.length+'?'+(changed?' Совпадающие записи останутся без изменений.':''))){
+ if(commit(s=>{s.pets.push(...pets);s.records.push(...entries)})){location.hash='home';alert('Записи добавлены. Оригиналы остались на прежнем сайте.')}
+ }
+ }
+ window.addEventListener('message',receive);
+ const ping=setInterval(()=>{if(ready){clearInterval(ping);from.postMessage('lapy-ready',oldSite)}},200);
+ setTimeout(()=>{clearInterval(ping);window.removeEventListener('message',receive)},85000);
+}
 })();
+

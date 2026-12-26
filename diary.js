@@ -170,16 +170,47 @@ function petForm(p){
  }catch{if(e.target.isConnected)$('error').textContent='Выберите другое фото до 20 МБ.'}finally{if(n===serial)processing=false}
  };
 }
+const intervals={'7':'Через неделю','30':'Через месяц','90':'Через 3 месяца','180':'Через полгода','365':'Через год',manual:'Своя дата'};
+function offsetDate(value,period){
+ if(!validDate(value)||!Object.hasOwn(intervals,period)||period==='manual')return '';
+ const d=new Date(value+'T12:00:00Z');
+ if(period==='7')d.setUTCDate(d.getUTCDate()+7);
+ else{
+ const day=d.getUTCDate(),months={'30':1,'90':3,'180':6,'365':12}[period];
+ d.setUTCMonth(d.getUTCMonth()+months+1,0);
+ d.setUTCDate(Math.min(day,d.getUTCDate()));
+ }
+ return d.getUTCFullYear()>9999?'':d.toISOString().slice(0,10)
+}
+let chooseInterval;
 function eventForm(p,r){
+ let period=r?.period&&r.reminder&&offsetDate(r.date,r.period)===r.reminder.slice(0,10)?r.period:'manual';
+
  modal((r?'Изменить запись · ':'Новое событие · ')+p.name,`<label>Категория<select id="kind">${opt(kinds,r?.kind)}</select></label>
  ${field('Дата события','eventDate',r?.date||today(),'type="date" required')}
+ <fieldset class="intervals"><legend>Когда напомнить?</legend><div class="actions">${Object.entries(intervals).map(([id,label])=>btn('interval',label,id)).join('')}</div></fieldset>
  <div class="grid">${field('Дата напоминания','reminder',r?.reminder?.slice(0,10),'type="date"') }${field('Время','time',r?.reminder?alarm(r).slice(11):'09:00','type="time"')}</div>
- <div id="wormHelp" hidden><p class="muted">Интервал от даты события выберите по инструкции или с ветеринаром.</p>${[7,30,90].map(d=>btn('interval',d===90?'3 месяца':d+' дней',d)).join(' ')}<p class="muted"><a href="https://mypetandi.elanco.com/ru/nashi-preparaty/drontal/drontal-dlja-koshek" target="_blank" rel="noopener">Дронтал для кошек</a> · <a href="https://mypetandi.elanco.com/ru/nashi-preparaty/milbemax/milbemax-dlja-sobak" target="_blank" rel="noopener">Мильбемакс для собак</a></p></div>
+ <div id="wormHelp" hidden><p class="muted">Интервал от даты события выберите по инструкции или с ветеринаром.</p><p class="muted"><a href="https://mypetandi.elanco.com/ru/nashi-preparaty/drontal/drontal-dlja-koshek" target="_blank" rel="noopener">Дронтал для кошек</a> · <a href="https://mypetandi.elanco.com/ru/nashi-preparaty/milbemax/milbemax-dlja-sobak" target="_blank" rel="noopener">Мильбемакс для собак</a></p></div>
  <label>Заметки<textarea rows="3" maxlength="500" id="note">${esc(r?.note)}</textarea></label>${saveBtn()}`,()=>{
  const reminder=$('reminder').value?$('reminder').value+'T'+($('time').value||'09:00'):'';
- const data={id:r?.id||uid(),petId:p.id,kind:$('kind').value,date:$('eventDate').value,reminder,note:$('note').value.trim(),done:!!(r?.done&&r.reminder&&alarm(r)===reminder)};
+ const data={period:reminder?period:null,id:r?.id||uid(),petId:p.id,kind:$('kind').value,date:$('eventDate').value,reminder,note:$('note').value.trim(),done:!!(r?.done&&r.reminder&&alarm(r)===reminder)};
  if(commit(s=>{if(r)Object.assign(s.records.find(x=>x.id===r.id),data);else s.records.push(data)})){$('modal').close();filter='';render()}
  });
+ const start=$('eventDate'),end=$('reminder');
+ function paint(){document.querySelectorAll('.intervals button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===period)))}
+ function recalc(){
+ if(period==='manual')return;
+ end.value=offsetDate(start.value,period);
+ end.setCustomValidity(start.value&&!end.value?'Выберите более раннюю дату события.':'');
+ }
+ chooseInterval=id=>{
+ period=id;end.setCustomValidity('');paint();
+ if(id==='manual'){end.focus();try{end.showPicker?.()}catch{}}
+ else{recalc();if(!start.value)start.reportValidity()}
+ };
+ start.oninput=start.onchange=recalc;
+ end.oninput=end.onchange=()=>{period='manual';end.setCustomValidity('');paint()};
+ paint();
  $('kind').onchange=()=>{$('wormHelp').hidden=$('kind').value!==kinds[1]};$('kind').onchange();
 }
 const actions={
@@ -190,7 +221,7 @@ const actions={
  ics:id=>calendar(record(id),pet(record(id).petId)),
  month:id=>{const d=new Date(month+'-01T12:00');d.setMonth(d.getMonth()+Number(id));month=localDate(d).slice(0,7);selected='';render()},
  day:id=>{selected=id;render()},
- interval:id=>{if(!$('eventDate').value)return $('eventDate').reportValidity();const d=new Date($('eventDate').value+'T12:00');if(id==='90'){const n=d.getDate();d.setMonth(d.getMonth()+4,0);d.setDate(Math.min(n,d.getDate()))}else d.setDate(d.getDate()+Number(id));$('reminder').value=localDate(d)},
+ interval:id=>chooseInterval(id),
  weight:id=>modal('Взвешивание',field('Дата','wd',today(),`required type="date" max="${today()}"`)+weightField('')+saveBtn(),()=>{const d=$('wd').value,w=checkWeight($('kg').value.trim());if(pet(id).weights?.[d]&&!confirm('Заменить вес за эту дату?'))return;if(commit(s=>{const p=s.pets.find(x=>x.id===id);p.weights={...p.weights,[d]:w}}))$('modal').close()}),
  delWeight:d=>confirm('Удалить взвешивание?')&&commit(s=>{delete s.pets.find(p=>p.id===current().id).weights[d]})
 };
