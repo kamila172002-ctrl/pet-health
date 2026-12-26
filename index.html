@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Здоровье питомцев</title>
+<style>
+:root { color-scheme: light; font-family: system-ui, -apple-system, sans-serif; color: #18312c; background: #f2f7f4; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { padding: 30px 18px 46px; background: linear-gradient(120deg, #165b50, #268b75); color: white; }
+header div, main { max-width: 720px; margin: auto; }
+h1 { margin: 0 0 6px; font-size: clamp(26px, 6vw, 38px); }
+header p { margin: 0; opacity: .9; }
+main { padding: 0 16px 40px; margin-top: -24px; }
+section { background: white; border-radius: 18px; padding: 20px; margin-bottom: 16px; box-shadow: 0 8px 25px #163d2e12; }
+h2 { margin: 0 0 14px; font-size: 21px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+label { display: block; font-size: 14px; font-weight: 650; }
+input, select, textarea { display: block; width: 100%; margin-top: 6px; padding: 11px; border: 1px solid #b8ccc3; border-radius: 10px; font: inherit; background: white; color: #18312c; }
+input, select, textarea { font-size: 16px; }
+textarea { min-height: 76px; resize: vertical; }
+button { border: 0; border-radius: 10px; padding: 11px 15px; margin-top: 14px; font: inherit; font-weight: 700; color: white; background: #16745e; cursor: pointer; }
+button.secondary { color: #205e51; background: #e5f3ec; }
+button.danger { color: #a33535; background: #fff0ef; }
+button:disabled { opacity: .45; cursor: default; }
+fieldset { margin: 0; padding: 0; border: 0; }
+.help { color: #55736a; font-size: 14px; line-height: 1.45; }
+.record { border-top: 1px solid #e4eee9; padding: 14px 0; }
+.record h3 { margin: 0 0 4px; font-size: 17px; }
+.record p { margin: 5px 0; overflow-wrap: anywhere; }
+.record button { margin: 8px 8px 0 0; }
+</style>
+</head>
+<body>
+    <header><div><h1>Здоровье питомцев</h1><p>Прививки и дегельминтизация в одном месте</p></div></header>
+    <main>
+        <section><h2>Питомцы</h2>
+            <form id="petForm"><div class="grid">
+                <label>Кличка<input id="petName" required maxlength="60" autocomplete="off"></label>
+                <label>Вид животного<input id="petType" maxlength="60" placeholder="Например, кошка"></label>
+            </div><button type="submit">Добавить питомца</button></form>
+            <label>Выбрать питомца<select id="petSelect"></select></label>
+            <button id="deletePet" type="button" class="danger">Удалить питомца</button>
+        </section>
+
+<section><h2>Новое событие</h2>
+<p class="help">Выберите питомца, затем добавьте запись. Напоминание можно добавить в Календарь iPhone отдельным действием.</p>
+<form id="eventForm"><fieldset id="fields" disabled><div class="grid">
+<label>Событие<select id="kind"><option>Прививка</option><option>Дегельминтизация</option></select></label>
+<label>Дата события<input id="eventDate" type="date" required></label>
+<label>Когда напомнить (необязательно)<input id="reminder" type="datetime-local"></label>
+</div><label>Примечание<textarea id="note" maxlength="500" placeholder="Например, название препарата"></textarea></label>
+<button type="submit">Сохранить запись</button></fieldset></form>
+</section>
+<section><h2>История</h2><p class="help" id="empty"></p><div id="records"></div></section>
+<p class="help">Данные хранятся только в этом браузере и не синхронизируются. Очистка данных браузера может удалить записи.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const key = 'pet-health-v1';
+let state = { pets: [], records: [], current: '' };
+try { const saved = JSON.parse(localStorage.getItem(key) || 'null'); if (saved && Array.isArray(saved.pets) && Array.isArray(saved.records)) state = saved; } catch (e) { alert('Не удалось прочитать записи из браузера.'); }
+function save() { try { localStorage.setItem(key, JSON.stringify(state)); return true; } catch (e) { alert('Не удалось сохранить данные в браузере.'); return false; } }
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2); const currentPet = () => state.pets.find(p => p.id === state.current);
+function dateText(value) { if (!value) return ''; const parts = value.split('T'); return parts[0].split('-').reverse().join('.') + (parts[1] ? ' ' + parts[1] : ''); }
+function node(tag, value, className) { const n = document.createElement(tag); n.textContent = value; if (className) n.className = className; return n; }
+function drawPets() { const select = $('petSelect'); select.replaceChildren(); state.pets.forEach(p => { const option = node('option', p.name + (p.type ? ' — ' + p.type : '')); option.value = p.id; select.append(option); }); select.value = state.current || ''; $('deletePet').disabled = !currentPet(); $('fields').disabled = !currentPet(); }
+function drawRecord(r, pet) { const box = node('article', '', 'record'); box.append(node('h3', r.kind), node('p', 'Дата: ' + dateText(r.date))); if (r.note) box.append(node('p', 'Примечание: ' + r.note)); if (r.reminder) { box.append(node('p', 'Напоминание: ' + dateText(r.reminder))); const cal = node('button', 'Как добавить напоминание', 'secondary'); cal.type = 'button'; cal.onclick = () => calendar(r, pet); box.append(cal); } const del = node('button', 'Удалить запись', 'danger'); del.type = 'button'; del.onclick = () => { if (confirm('Удалить эту запись?')) commit(() => { state.records = state.records.filter(x => x.id !== r.id); }); }; box.append(del); return box; }
+function render() { if (!currentPet()) state.current = state.pets.length ? state.pets[0].id : ''; drawPets(); const pet = currentPet(); const list = state.records.filter(r => r.petId === state.current).sort((a, b) => b.date.localeCompare(a.date)); $('records').replaceChildren(); $('empty').textContent = !pet ? 'Сначала добавьте питомца.' : list.length ? '' : 'Пока нет записей.'; if (pet) list.forEach(r => $('records').append(drawRecord(r, pet))); }
+function commit(change) { const before = JSON.stringify(state); change(); if (!save()) { state = JSON.parse(before); return false; } render(); return true; }
+function calendar(r, pet) { alert('В Календаре iPhone создайте событие и настройте уведомление:\n' + r.kind + ' — ' + pet.name + '\n' + dateText(r.reminder)); }
+$('petForm').addEventListener('submit', e => { e.preventDefault(); const name = $('petName').value.trim(); const type = $('petType').value.trim(); if (!name) { alert('Введите кличку.'); return; } const pet = { id: uid(), name, type }; if (commit(() => { state.pets.push(pet); state.current = pet.id; })) e.target.reset(); });
+$('petSelect').addEventListener('change', e => { commit(() => { state.current = e.target.value; }); });
+$('deletePet').addEventListener('click', () => { const pet = currentPet(); if (pet && confirm('Удалить питомца «' + pet.name + '» и все его записи?')) commit(() => { state.pets = state.pets.filter(p => p.id !== pet.id); state.records = state.records.filter(r => r.petId !== pet.id); state.current = ''; }); });
+$('eventForm').addEventListener('submit', e => { e.preventDefault(); if (!currentPet()) return; const record = { id: uid(), petId: state.current, kind: $('kind').value, date: $('eventDate').value, reminder: $('reminder').value, note: $('note').value.trim() }; if (commit(() => { state.records.push(record); })) e.target.reset(); });
+render();
+</script></body></html>
