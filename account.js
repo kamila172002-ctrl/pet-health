@@ -1,119 +1,183 @@
 (() => {
     'use strict';
     const URL = 'https://anlxihexciiyfgywcpjc.supabase.co', PUBLIC_KEY = 'sb_publishable_UcDDCHMQOgcwZnbtm0-lDw_0jVxk6wL';
-    const box = document.createElement('section');
-    box.innerHTML = '<p class="help" role="status" id="accountStatus">Подключение...</p><details id="access"><summary>Вход и регистрация</summary><div id="authFields"><label>Электронная почта<input id="authEmail" type="email" autocomplete="email"></label><label>Пароль<input id="authPassword" type="password" autocomplete="current-password" minlength="6"></label><button type="button" id="signIn">Войти</button> <button type="button" id="signUp">Создать аккаунт</button><button type="button" class="secondary" id="forgot">Забыли пароль?</button></div><form id="passwordForm" hidden><label>Новый пароль<input type="password" minlength="6" required id="newPassword" autocomplete="new-password"></label><label>Повторите пароль<input type="password" required id="repeatPassword" autocomplete="new-password"></label><label id="codeLabel" hidden>Код из письма<input id="emailCode" autocomplete="one-time-code" inputmode="numeric"></label><button>Сохранить пароль</button> <button type="button" class="secondary" id="cancelPassword">Отмена</button></form><div id="accountActions" hidden><button type="button" id="syncNow">Повторить синхронизацию</button> <button type="button" id="importLocal">Добавить записи из этого браузера</button> <button type="button" id="exportCopy">Скачать копию</button> <button type="button" id="signOut">Выйти</button> <button type="button" class="secondary" id="changePassword">Изменить пароль</button></div></details>';
-    const recovery = document.createElement('button'), backup = document.createElement('button'); recovery.type = backup.type = 'button'; recovery.textContent = 'Загрузить версию аккаунта'; backup.textContent = 'Скачать копии конфликтов'; recovery.hidden = backup.hidden = true; box.querySelector('#accountActions').append(recovery, backup);
-    const main = document.querySelector('main'), sections = Array.from(main.querySelectorAll(':scope > section'));
-    box.id='account';main.prepend(box);
-    const status = message => { $('accountStatus').textContent = message; };
-    const blank = () => ({pets: [], records: [], current: ''});
-    const valid = validState;
-    const showSections = show => sections.forEach(s => { s.hidden = !show; });
-    if (!window.supabase || URL === 'PROJECT_URL') { $('access').hidden=true;status('Аккаунты ещё не настроены. Записи остаются в браузере.'); return; }
-    const client = window.supabase.createClient(URL, PUBLIC_KEY);
-    let account = null, generation = 0, busy = false, timer = null, conflicted = false;
-    const cacheKey = uid => 'pet-health-account-v1-' + uid;
-    const recoveryKey = uid => cacheKey(uid) + '-recovery-backups'; let storageRevision = 0, cacheText=null;
-    const readCache = uid => {cacheText=localStorage.getItem(cacheKey(uid));if(cacheText===null)return null; const v=JSON.parse(cacheText);if(!valid(v?.payload)||typeof v.dirty!=='boolean'||!(v.version===null||Number.isInteger(v.version)))throw Error();return v;};
-    function storeCache(){const k=cacheKey(account.uid);if(cacheText!==localStorage.getItem(k))throw Error();const next=JSON.stringify({payload:state,version:account.version,dirty:account.dirty});localStorage.setItem(k,next);cacheText=next;}
-    const guestSave = save;
-    save = function() { if(!account)return $('accountActions').hidden&&guestSave();if(conflicted){status('Сначала разрешите конфликт версий.');return false;} try { const wasDirty = account.dirty; account.dirty = true; try { storeCache(); } catch (e) { account.dirty = wasDirty; throw e; } status('Сохранено в браузере. Ожидается синхронизация.'); schedule(); return true; } catch (_) { alert('Не удалось сохранить изменения в браузере.'); return false; } };
-    function schedule() { clearTimeout(timer); if (!conflicted) timer = setTimeout(sync, 700); }
-    async function sync() {
-        const a = account; if (!a || a.busy || !a.dirty || conflicted) return;
-        a.busy = true; const sent = JSON.stringify(state); let succeeded = false;
-        try {
-            const payload = JSON.parse(sent);
-            const result = a.version === null ? await client.from('pet_health_state').insert({user_id: a.uid, payload}).select('version').maybeSingle() : await client.from('pet_health_state').update({payload}).eq('user_id', a.uid).eq('version', a.version).select('version').maybeSingle();
-            if (account !== a || conflicted) return;
-            if (result.error && result.error.code !== '23505') throw result.error;
-            if (result.error || !result.data) { showSections(false);$('access').open=true;conflicted = true; recovery.hidden = false;status('Данные в аккаунте изменились на другом устройстве. Местная копия сохранена; скачайте её. Автосохранение остановлено.'); return; }
-            a.version = result.data.version; a.dirty = JSON.stringify(state) !== sent;
-            try { storeCache(); } catch (_) { conflicted = true; status('Сервер сохранил данные, но браузер не сохранил состояние синхронизации. Не очищайте данные браузера.'); return; }
-            succeeded = true; status(a.dirty ? 'Сохранение новых изменений...' : 'Сохранено в аккаунте.');
-        } catch (_) { if (account === a) status('Нет синхронизации. Изменения сохранены в браузере; повторите позже.'); }
-        finally { a.busy = false; if (account === a && succeeded && a.dirty && !conflicted) schedule(); }
+const client=window.supabase?.createClient(URL,PUBLIC_KEY),redirectTo='https://kamila172002-ctrl.github.io/pet-health/';
+const notice=t=>$('notice').textContent=t;
+let generation=0,cacheKey='',version=null,base=null,dirty=false,busy=false,snapshot=null,timer,conflict=null,initialized=false,imported=false;
+const norm=v=>v&&typeof v==='object'?Array.isArray(v)?v.map(norm):Object.fromEntries(Object.keys(v).sort().map(k=>[k,norm(v[k])])):v;
+const same=(a,b)=>JSON.stringify(norm(a))===JSON.stringify(norm(b));
+const cache=(payload,ver,changed,origin)=>JSON.stringify(member?{payload,version:ver,dirty:changed,base:changed?origin:null}:payload);
+function persist(payload,ver,changed,origin){
+ if(localStorage.getItem(cacheKey)!==snapshot)throw Error('tab');
+ const next=cache(payload,ver,changed,origin);
+ localStorage.setItem(cacheKey,next);snapshot=next;
+ state=payload;version=ver;dirty=changed;base=origin;
+}
+function schedule(delay=350){clearTimeout(timer);timer=setTimeout(()=>sync(),delay)}
+function reloadCache(){
+ const raw=localStorage.getItem(cacheKey),c=raw===null?null:JSON.parse(raw);
+ const data=raw===null?blank():member?c.payload:c;
+ if(!validState(data)||member&&raw!==null&&typeof c.dirty!=='boolean')throw Error();
+ snapshot=raw;state=data;version=member?c?.version??null:null;dirty=!!member&&!!c?.dirty;
+ base=dirty?c.base||null:data;
+}
+function commit(fn){
+ if(!ready||conflict){alert('Дождитесь загрузки или выберите версию записи.');return false}
+ try{
+ const next=structuredClone(state);fn(next);
+ if(!validState(next))throw Error();
+ persist(next,version,!!member,base);
+ if(member)schedule();render();return true;
+ }catch{alert('Не удалось сохранить. Проверьте поля, свободное место и изменения в других вкладках.');return false}
+}
+window.commit=commit;
+function combine(old,local,remote,choice){
+ let clash=false;
+ function join(b,l,r){
+ if(same(l,r)||same(r,b))return l;
+ if(same(l,b))return r;
+ if(l&&r&&typeof l==='object'&&typeof r==='object'&&!Array.isArray(l)&&!Array.isArray(r)){
+ const pairs=[...new Set([...Object.keys(l),...Object.keys(r)])].map(k=>[k,join(b?.[k],l[k],r[k])]);return Object.fromEntries(pairs.filter(x=>x[1]!==undefined))}
+ clash=true;return choice==='remote'?r:l;
+ }
+ const result=blank();
+ for(const key of ['pets','records']){
+ const map=s=>new Map(s[key].map(x=>[x.id,x]));
+ const b=map(old||blank()),l=map(local),r=map(remote);
+ for(const id of new Set([...l.keys(),...r.keys()])){
+ const item=join(b.get(id),l.get(id),r.get(id));if(item)result[key].push(item);
+ }}
+ for(const rec of [...result.records]){
+ if(result.pets.some(p=>p.id===rec.petId))continue;
+ clash=true;const p=(choice==='remote'?remote:local).pets.find(x=>x.id===rec.petId);
+ if(p)result.pets.push(p);else result.records=result.records.filter(x=>x.id!==rec.id);
+ }
+ return {clash,result};
+}
+function reconcile(remote,ver,choice){
+ const {clash,result}=combine(base,state,remote,choice);
+ if(clash&&!choice){
+ conflict={remote,ver};$('conflict').hidden=false;notice('Есть несовместимые изменения. Остальные записи объединятся автоматически.');return;
+ }
+ if(!validState(result))throw Error();
+ persist(result,ver,true,remote);conflict=null;$('conflict').hidden=true;render();schedule();
+}
+for(const id of ['here','there'])$(id).onclick=()=>{try{reconcile(conflict.remote,conflict.ver,id==='here'?'local':'remote')}catch{notice('Не удалось объединить записи. Обновите страницу.')}};
+function offerImport(){
+ if(!member||imported||dirty||!ready||conflict||$('modal').open)return;
+ imported=true;
+ try{
+ const flag=cacheKey+'-imported',data=JSON.parse(localStorage.getItem(key));
+ if(!validState(data)||!data.pets.length||localStorage.getItem(flag)===JSON.stringify(data.pets.map(p=>p.id)))return;
+ const tag=JSON.stringify(data.pets.map(p=>p.id));
+ const fresh=data.pets.filter(p=>!pet(p.id)),rec=data.records.filter(r=>!record(r.id));
+ if((fresh.length||rec.length)&&confirm('В браузере есть гостевые записи. Добавить их в ваш аккаунт? Исходные данные останутся на устройстве.')){
+ if(!commit(s=>{s.pets.push(...fresh);s.records.push(...rec)}))return;
+ }
+ localStorage.setItem(flag,tag);
+ }catch{}
+}
+async function sync(){
+ if(!member||busy||conflict||!cacheKey||$('modal').open&&!dirty)return;
+ const g=generation,id=member.id;busy=true;
+ try{
+ if(!navigator.onLine)throw Error();
+ if(snapshot!==localStorage.getItem(cacheKey)){reloadCache();render()}
+ if(dirty){
+ const sent=state;
+ const q=client.from('pet_health_state');
+ const write=version===null?q.insert({user_id:id,payload:sent}):q.update({payload:sent}).eq('user_id',id).eq('version',version);
+ const res=await write.select('version').maybeSingle();
+ if(g!==generation)return;
+ if(res.error&&res.error.code!=='23505')throw res.error;
+ if(res.data){
+ if(localStorage.getItem(cacheKey)!==snapshot){reloadCache();render();schedule();return}
+ persist(state,res.data.version,!same(sent,state),sent);
+ notice('');if(dirty)schedule();else offerImport();return;
+ }}
+ if(ready&&!dirty){
+ const check=await client.from('pet_health_state').select('version').eq('user_id',id).maybeSingle();
+ if(g!==generation)return;
+ if(check.error)throw check.error;
+ if(dirty){schedule();return}
+ if((check.data?.version??null)===version){notice('');offerImport();return}
+ }
+ const res=await client.from('pet_health_state').select('payload,version').eq('user_id',id).maybeSingle();
+ if(g!==generation)return;
+ if(res.error)throw res.error;
+ const remote=res.data?.payload??blank(),ver=res.data?.version??null;
+ if(!validState(remote)||res.data&&!Number.isSafeInteger(ver))throw Error();
+ if($('modal').open&&ready){schedule(2500);return}
+ if(dirty){
+ if(version===ver){schedule();return}
+ if(!base&&!same(remote,state)){
+ conflict={remote,ver};$('conflict').hidden=false;notice('Сохранены разные версии старого дневника. Выберите нужную.');return}
+ reconcile(remote,ver);if(conflict)return;
+ }else if(!ready||ver!==version||!same(remote,state)){
+ persist(remote,ver,false,remote);ready=true;render()
+ }
+ notice('');offerImport()
+ }catch(e){
+ if(g===generation){notice(!ready?'Дневник пока недоступен. Повторим загрузку автоматически.':dirty?'Изменения на устройстве. Повторим сохранение автоматически.':'Сейчас показаны данные с устройства. Связь с аккаунтом временно недоступна.');schedule(7000)}
+ }finally{if(g===generation)busy=false}
+}
+function activate(user){
+ if(initialized&&member?.id===user?.id){member=user;render();return}
+ initialized=true;generation++;clearTimeout(timer);busy=false;dirty=false;ready=false;imported=false;conflict=null;
+ $('modal').close();$('conflict').hidden=true;notice('');state=blank();member=user;cacheKey=user?'pet-health-account-v1-'+user.id:key;
+ $('account').textContent=user?.user_metadata?.name||(user?'Профиль':'Войти');
+ try{reloadCache();ready=!user||snapshot!==null;if(!user&&!client)notice('Вход временно недоступен. Открыт гостевой режим.');render();if(user)sync()}
+ catch{cacheKey='';render();notice('Не удалось открыть данные браузера. Перезапись заблокирована.')}
+}
+window.addEventListener('storage',e=>{if(e.key!==cacheKey||e.newValue===snapshot)return;
+ if($('modal').open){notice('Данные изменились в другой вкладке. Закройте форму и повторите изменение.');return}
+ try{reloadCache();render();if(member)schedule()}catch{notice('Обновите страницу, чтобы открыть изменения.')}});
+$('modal').addEventListener('close',()=>{if(cacheKey&&snapshot!==localStorage.getItem(cacheKey)){try{reloadCache();render()}catch{}}if(member)schedule()});
+addEventListener('online',()=>schedule(10));addEventListener('focus',()=>schedule(250));
+setInterval(()=>{if(!document.hidden)sync()},20000);
+setInterval(()=>{if(ready&&!$('modal').open)render()},60000);
 
-    }
-    async function activate(session) {
-        recovery.hidden = true; backup.hidden = !session;const g = ++generation; clearTimeout(timer); conflicted = false; account = null;
-        state=blank();resetForms();render();showSections(false);$('codeLabel').hidden=true;$('passwordForm').reset();$('passwordForm').hidden=true;$('authPassword').value='';$('access').querySelector('summary').textContent=session?'Аккаунт · '+(session.user.email||'личные записи'):'Вход и регистрация';$('authFields').hidden = !!session; $('accountActions').hidden = !session;
-        if (!session) { state=guestData();render(); showSections(true); status('Без входа данные остаются в этом браузере.'); return; }
-        const uid=session.user.id;let cache;try{cache=readCache(uid);}catch{status('Проблема с копией аккаунта в браузере. Перезапись остановлена.');return;} status('Загружаем данные аккаунта...');
-        let result; try { result = await client.from('pet_health_state').select('payload,version').eq('user_id', uid).maybeSingle(); } catch (_) { result = {error: true}; }
-        if (g !== generation) return;if(cacheText!==localStorage.getItem(cacheKey(uid))){status('Копия изменилась в соседней вкладке. Повторите загрузку.');return;} if(result.data&&!Number.isInteger(result.data.version)){status('Ошибка версии аккаунта.');return;}
-        if (result.error && !cache) { status('Не удалось загрузить аккаунт. Проверьте интернет и нажмите «Повторить синхронизацию».'); return; }
-        const chosen = cache && (cache.dirty || result.error) ? cache : {payload: result.data ? result.data.payload : blank(), version: result.data ? result.data.version : null, dirty: false};
-        if (!valid(chosen.payload)) { status('Не удалось прочитать данные аккаунта. Изменения не внесены.'); return; }
-        account = {uid, version: chosen.version, dirty: chosen.dirty, busy: false}; state = chosen.payload;
-        try { storeCache(); } catch (_) { account = null; status('Браузер не может сохранить копию. Освободите место и повторите.'); return; }
-        render(); showSections(true); status(account.dirty ? 'Есть несохранённые в аккаунте изменения.' : result.error ? 'Показана копия из браузера; нет связи.' : 'Данные аккаунта загружены.');
-        if (account.dirty) schedule();
-
-    }
-    let loadingUid = null, initialized = false;
-    function transition(session, force = false) { const uid = session ? session.user.id : 'guest'; if (!force && (loadingUid === uid || (initialized && (account ? account.uid : 'guest') === uid))) return; loadingUid = uid; activate(session).catch(() => status('Не удалось открыть данные. Попробуйте снова.')).finally(() => { if (loadingUid === uid) loadingUid = null; initialized = true; }); }
-    const redirectTo='https://kamila172002-ctrl.github.io/pet-health/';
-    function passwordPanel(){
-      $('access').open=true;$('passwordForm').hidden=false;$('newPassword').focus();
-    }
-    client.auth.onAuthStateChange((event, session) => {
-      if(['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','PASSWORD_RECOVERY'].includes(event)){
-        setTimeout(()=>{
-          transition(session,event==='SIGNED_OUT');
-          if(event==='PASSWORD_RECOVERY'&&session)passwordPanel();
-        },0);
-      }
-    });
-    $('forgot').onclick=async()=>{
-      const email=$('authEmail');
-      if(!email.value.trim()||!email.reportValidity()){status('Введите адрес электронной почты.');return;}
-      $('forgot').disabled=true;
-      try{
-        const r=await client.auth.resetPasswordForEmail(email.value.trim(),{redirectTo});
-        if(r.error)throw r.error;
-        status('Если адрес зарегистрирован, на него придёт ссылка для смены пароля. Проверьте почту.');
-      }catch{status('Не удалось запросить письмо. Повторите позже.');}
-      finally{$('forgot').disabled=false;}
-    };
-    $('changePassword').onclick=passwordPanel;
-    $('cancelPassword').onclick=()=>{$('passwordForm').reset();$('codeLabel').hidden=true;$('passwordForm').hidden=true;};
-    $('passwordForm').onsubmit=async e=>{
-      e.preventDefault();
-      const password=$('newPassword').value;
-      if(password!==$('repeatPassword').value){status('Пароли не совпадают.');return;}
-      const btn=$('passwordForm').querySelector('button');btn.disabled=true;
-      const gen=generation;
-      try{
-        const nonce=$('emailCode').value.trim();
-        const result=await client.auth.updateUser(nonce?{password,nonce}:{password});
-        if(gen!==generation)return;
-        if(result.error?.code==='reauthentication_needed'){
-          const sent=await client.auth.reauthenticate();
-          if(sent.error)throw sent.error;
-          if(gen!==generation)return;
-          $('codeLabel').hidden=false;
-          status('Подтвердите смену пароля кодом из письма и нажмите «Сохранить пароль» ещё раз.');
-          $('emailCode').focus();return;
-        }
-        if(result.error?.code==='reauthentication_not_valid'){status('Проверьте код из письма.');return;}
-        if(result.error)throw result.error;
-        if(gen===generation){$('cancelPassword').click();status('Пароль обновлён.');}
-      }catch{if(gen===generation)status('Пароль не изменён. Проверьте ссылку и выберите другой пароль.');}
-      finally{btn.disabled=false;}
-    };
-    $('authPassword').onkeydown=e=>{if(e.key==='Enter')$('signIn').click();};
-
-    async function auth(signup) { const email = $('authEmail').value.trim(), password = $('authPassword').value; if (!email || password.length < 6) { status('Введите почту и пароль не короче 6 символов.'); return; } status('Подождите...'); try { const r = signup ? await client.auth.signUp({email, password, options: {emailRedirectTo: 'https://kamila172002-ctrl.github.io/pet-health/'}}) : await client.auth.signInWithPassword({email, password}); $('authPassword').value = ''; if (r.error) { status('Не удалось войти или создать аккаунт. Проверьте данные и попробуйте снова.'); return; } if (signup && !r.data.session) status('Проверьте почту и подтвердите адрес, затем войдите.'); } catch (_) { status('Не удалось связаться с сервером. Попробуйте позже.'); } }
-    $('signIn').addEventListener('click', () => auth(false));
-    $('signUp').addEventListener('click', () => auth(true));
-    $('signOut').addEventListener('click', async () => { if (account && account.dirty && !confirm('Изменения ещё не синхронизированы. Они останутся в этом браузере. Выйти?')) return; const r = await client.auth.signOut(); if (r.error) status('Не удалось выйти.'); });
-    $('syncNow').addEventListener('click', async () => { if (conflicted) { status('Синхронизация остановлена из-за разных версий. Скачайте местную копию.'); return; } if (account) { if (account.dirty) sync(); else if(!account.busy){const s=await client.auth.getSession();if(!account?.dirty)transition(s.data.session,true);} } else { const r = await client.auth.getSession(); transition(r.data.session, true); } });
-    $('importLocal').addEventListener('click', () => { if (!account || conflicted) return; let local; try { local = JSON.parse(localStorage.getItem(key) || 'null'); } catch (_) { local = null; } if (!valid(local) || !local.pets.length) { status('В этом браузере нет питомцев для добавления.'); return; } merge(local); });
-    $('exportCopy').addEventListener('click', () => { if (!account) return; const blob = new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}); const url = window.URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = 'pet-health-copy.json'; link.click(); setTimeout(() => window.URL.revokeObjectURL(url), 1000); });
-    window.addEventListener('online', () => { if (account && account.dirty && !conflicted) schedule(); });
-    window.addEventListener('storage', e => { if (!account || e.key !== cacheKey(account.uid)||e.newValue===cacheText) return; storageRevision++; recovery.hidden = true;try { localStorage.setItem(cacheKey(account.uid) + '-backup-' + Date.now(), JSON.stringify({payload: state, version: account.version, dirty: account.dirty})); } catch (_) {} conflicted = true; showSections(false); status('Другая вкладка изменила копию. Скачайте эту копию и закройте лишние вкладки.'); });
-recovery.addEventListener('click', async () => { const a = account, rev = storageRevision; if (!a || !conflicted || recovery.hidden || a.busy) return; if (!confirm('Загрузить версию из аккаунта? Текущие изменения останутся в отдельной копии в этом браузере, но не попадут в аккаунт. Их можно скачать и внести вручную.')) return; const snapshot = JSON.stringify(state); a.busy = true; try { const r = await client.from('pet_health_state').select('payload,version').eq('user_id',a.uid).maybeSingle(); if (account !== a) return; if (rev !== storageRevision || recovery.hidden || JSON.stringify(state) !== snapshot) { status('Данные изменились во время загрузки. Ничего не заменено.'); return; } if (r.error || !r.data || !valid(r.data.payload) || !Number.isInteger(r.data.version)) { status('Не удалось прочитать версию аккаунта. Локальная копия не заменена.'); return; } const copies = JSON.parse(localStorage.getItem(recoveryKey(a.uid)) || '[]'); if (!Array.isArray(copies)) throw new Error('invalid backup'); copies.push({savedAt:new Date().toISOString(),payload:JSON.parse(snapshot),version:a.version}); localStorage.setItem(recoveryKey(a.uid),JSON.stringify(copies)); const next = {payload:r.data.payload,version:r.data.version,dirty:false}; if(localStorage.getItem(cacheKey(a.uid))!==cacheText)throw Error();localStorage.setItem(cacheKey(a.uid),JSON.stringify(next));cacheText=JSON.stringify(next); state = next.payload;resetForms(); a.version = next.version; a.dirty = false; conflicted = false; recovery.hidden = true; render(); showSections(true); status('Версия аккаунта загружена. Локальные изменения сохранены в копиях конфликтов.'); } catch (_) { if (account === a) status('Не удалось завершить загрузку. Проверьте локальную копию и повторите.'); } finally { a.busy = false; } });
-backup.addEventListener('click', () => { if (!account) return; let copies; try { copies = localStorage.getItem(recoveryKey(account.uid)); } catch (_) { status('Не удалось прочитать копии.'); return; } if (!copies) { status('Копий конфликтов пока нет.'); return; } const url = window.URL.createObjectURL(new Blob([copies], {type:'application/json'})), link = document.createElement('a'); link.href = url; link.download = 'pet-health-conflict-copies.json'; link.click(); setTimeout(() => window.URL.revokeObjectURL(url), 1000); });
+const pass=(id,t,auto='new-password')=>field(t,id,'',`required type="password" autocomplete="${auto}" minlength="6"`);
+function login(signup=false){
+ modal(signup?'Регистрация':'Вход', (signup?field('Ваше имя','owner','','required autocomplete="given-name" maxlength="40"'):'')+
+ field('Электронная почта','email','','required type="email" autocomplete="email"')+pass('password','Пароль',signup?'new-password':'current-password')+(signup?pass('confirmPass','Повторите пароль'):'')+
+ `<div class="actions">${saveBtn(signup?'Создать аккаунт':'Войти')}${btn(signup?'login':'signup',signup?'Уже есть аккаунт':'Регистрация')}${signup?'':btn('forgot','Забыли пароль?')}</div>`,async()=>{
+ const email=$('email').value.trim(),password=$('password').value,name=$('owner')?.value.trim();
+ if(signup&&!name)fail('Укажите имя.');
+ if(signup&&password!==$('confirmPass').value)fail('Пароли не совпадают.');
+ const r=signup?await client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo,data:{name}}}):await client.auth.signInWithPassword({email,password});
+ if(r.error)fail('Не удалось войти или создать аккаунт. Проверьте почту и пароль.');
+ if(r.data.session){$('modal').close();activate(r.data.session.user)}else modal('Проверьте почту','<p>Подтвердите адрес по ссылке из письма.</p>'+btn('login','Войти'))
+ });
+}
+function settings(){
+ modal('Настройки',`<p>${esc(member.email)}</p>`+field('Ваше имя','owner',member.user_metadata?.name,'required maxlength="40"')+saveBtn('Сохранить имя')+'<div class="actions">'+btn('password','Изменить пароль')+btn('logout','Выйти','','danger')+'</div>',async()=>{
+ const name=$('owner').value.trim();if(!name)fail('Введите имя.');
+ const r=await client.auth.updateUser({data:{name}});if(r.error)fail('Имя не сохранено. Проверьте соединение.');
+ member=r.data.user;$('modal').close();render()
+ })
+}
+function password(){
+ modal('Новый пароль',pass('password','Пароль')+pass('confirmPass','Повторите пароль')+'<div hidden id="confirmCode">'+field('Код из письма','nonce','','autocomplete="one-time-code"')+'</div>'+saveBtn(),async()=>{
+ const password=$('password').value,nonce=$('nonce').value.trim();
+ if(password!==$('confirmPass').value)fail('Пароли не совпадают.');
+ const r=await client.auth.updateUser(nonce?{password,nonce}:{password});
+ if(r.error?.code==='reauthentication_needed'){const send=await client.auth.reauthenticate();if(send.error)throw send.error;$('confirmCode').hidden=false;fail('Введите код из письма.')}
+ if(r.error)fail('Пароль не изменён. Проверьте код или запросите новую ссылку.');
+ modal('Пароль изменён','<p>Для следующего входа используйте новый пароль.</p>')
+ })
+}
+Object.assign(actions,{login:()=>login(),signup:()=>login(true),password,
+ forgot:async()=>{if(!$('email').reportValidity())return;try{const r=await client.auth.resetPasswordForEmail($('email').value.trim(),{redirectTo});if(r.error)throw r.error;modal('Проверьте почту','<p>Если адрес зарегистрирован, придёт ссылка для смены пароля.</p>')}catch{$('error').textContent='Письмо не отправлено. Повторите позже.'}},
+ logout:async()=>{if(dirty&&!confirm('Есть несохранённые в облаке изменения. Они останутся на этом устройстве. Выйти?'))return;
+ try{const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;activate(null);location.hash='home'}catch{$('error').textContent='Не удалось выйти. Повторите позже.'}}
+});
+$('account').onclick=()=>member?settings():login();
+if(client){
+ client.auth.onAuthStateChange((event,session)=>setTimeout(()=>{
+ if(['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','USER_UPDATED','PASSWORD_RECOVERY'].includes(event)){
+ activate(session?.user||null);if(event==='PASSWORD_RECOVERY'&&session)password()
+ }},0))
+}else {activate(null);$('account').disabled=true;}
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='127.0.0.1'))navigator.serviceWorker.register('./worker.js').catch(()=>{});
 })();
