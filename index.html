@@ -36,11 +36,12 @@ fieldset { margin: 0; padding: 0; border: 0; }
     <header><div><h1>Здоровье питомцев</h1><p>Прививки и дегельминтизация в одном месте</p></div></header>
     <main>
         <section><h2>Питомцы</h2>
-            <form id="petForm"><div class="grid">
+            <form id="petForm" onreset="document.getElementById('otherType').style.display='none';document.getElementById('customType').required=false"><div class="grid">
                 <label>Кличка<input id="petName" required maxlength="60" autocomplete="off"></label>
-                <label>Вид животного<input id="petType" maxlength="60" placeholder="Например, кошка"></label>
+                <label>Вид животного<select id="petType" onchange="document.getElementById('otherType').style.display=this.value==='__other__'?'block':'none';document.getElementById('customType').required=this.value==='__other__'"><option value="">Выберите вид</option><option>Кошка</option><option>Собака</option><option>Кролик</option><option>Хорёк</option><option>Морская свинка</option><option>Хомяк</option><option>Крыса</option><option>Птица</option><option>Рептилия</option><option value="__other__">Другое</option></select></label><label id="otherType" style="display:none">Укажите вид<input id="customType" maxlength="60"></label>
             </div><button type="submit">Добавить питомца</button></form>
             <label>Выбрать питомца<select id="petSelect"></select></label>
+            <div id="photoArea" style="display:none"><img id="petPhoto" alt="Фото питомца" style="display:none;max-width:180px;max-height:180px;object-fit:cover;border-radius:12px;margin-top:12px"><label>Фото питомца (необязательно)<input id="photoFile" type="file" accept="image/*"></label><button id="removePhoto" type="button" class="secondary" style="display:none">Удалить фото</button></div>
             <button id="deletePet" type="button" class="danger">Удалить питомца</button>
         </section>
 
@@ -49,7 +50,7 @@ fieldset { margin: 0; padding: 0; border: 0; }
 <form id="eventForm"><fieldset id="fields" disabled><div class="grid">
 <label>Событие<select id="kind"><option>Прививка</option><option>Дегельминтизация</option></select></label>
 <label>Дата события<input id="eventDate" type="date" required></label>
-<label>Когда напомнить (необязательно)<input id="reminder" type="datetime-local"></label>
+<label>Когда напомнить (необязательно)<input id="reminder" type="date"></label>
 </div><label>Примечание<textarea id="note" maxlength="500" placeholder="Например, название препарата"></textarea></label>
 <button type="submit">Сохранить запись</button></fieldset></form>
 </section>
@@ -67,12 +68,16 @@ function dateText(value) { if (!value) return ''; const parts = value.split('T')
 function node(tag, value, className) { const n = document.createElement(tag); n.textContent = value; if (className) n.className = className; return n; }
 function drawPets() { const select = $('petSelect'); select.replaceChildren(); state.pets.forEach(p => { const option = node('option', p.name + (p.type ? ' — ' + p.type : '')); option.value = p.id; select.append(option); }); select.value = state.current || ''; $('deletePet').disabled = !currentPet(); $('fields').disabled = !currentPet(); }
 function drawRecord(r, pet) { const box = node('article', '', 'record'); box.append(node('h3', r.kind), node('p', 'Дата: ' + dateText(r.date))); if (r.note) box.append(node('p', 'Примечание: ' + r.note)); if (r.reminder) { box.append(node('p', 'Напоминание: ' + dateText(r.reminder))); const cal = node('button', 'Как добавить напоминание', 'secondary'); cal.type = 'button'; cal.onclick = () => calendar(r, pet); box.append(cal); } const del = node('button', 'Удалить запись', 'danger'); del.type = 'button'; del.onclick = () => { if (confirm('Удалить эту запись?')) commit(() => { state.records = state.records.filter(x => x.id !== r.id); }); }; box.append(del); return box; }
-function render() { if (!currentPet()) state.current = state.pets.length ? state.pets[0].id : ''; drawPets(); const pet = currentPet(); const list = state.records.filter(r => r.petId === state.current).sort((a, b) => b.date.localeCompare(a.date)); $('records').replaceChildren(); $('empty').textContent = !pet ? 'Сначала добавьте питомца.' : list.length ? '' : 'Пока нет записей.'; if (pet) list.forEach(r => $('records').append(drawRecord(r, pet))); }
+function render() { if (!currentPet()) state.current = state.pets.length ? state.pets[0].id : ''; drawPets(); drawPhoto(); const pet = currentPet(); const list = state.records.filter(r => r.petId === state.current).sort((a, b) => b.date.localeCompare(a.date)); $('records').replaceChildren(); $('empty').textContent = !pet ? 'Сначала добавьте питомца.' : list.length ? '' : 'Пока нет записей.'; if (pet) list.forEach(r => $('records').append(drawRecord(r, pet))); }
 function commit(change) { const before = JSON.stringify(state); change(); if (!save()) { state = JSON.parse(before); return false; } render(); return true; }
 function calendar(r, pet) { alert('В Календаре iPhone создайте событие и настройте уведомление:\n' + r.kind + ' — ' + pet.name + '\n' + dateText(r.reminder)); }
-$('petForm').addEventListener('submit', e => { e.preventDefault(); const name = $('petName').value.trim(); const type = $('petType').value.trim(); if (!name) { alert('Введите кличку.'); return; } const pet = { id: uid(), name, type }; if (commit(() => { state.pets.push(pet); state.current = pet.id; })) e.target.reset(); });
+$('petForm').addEventListener('submit', e => { e.preventDefault(); const name = $('petName').value.trim(); const type = ($('petType').value === '__other__' ? $('customType').value.trim() : $('petType').value); if (!name) { alert('Введите кличку.'); return; } const pet = { id: uid(), name, type }; if (commit(() => { state.pets.push(pet); state.current = pet.id; })) e.target.reset(); });
 $('petSelect').addEventListener('change', e => { commit(() => { state.current = e.target.value; }); });
 $('deletePet').addEventListener('click', () => { const pet = currentPet(); if (pet && confirm('Удалить питомца «' + pet.name + '» и все его записи?')) commit(() => { state.pets = state.pets.filter(p => p.id !== pet.id); state.records = state.records.filter(r => r.petId !== pet.id); state.current = ''; }); });
 $('eventForm').addEventListener('submit', e => { e.preventDefault(); if (!currentPet()) return; const record = { id: uid(), petId: state.current, kind: $('kind').value, date: $('eventDate').value, reminder: $('reminder').value, note: $('note').value.trim() }; if (commit(() => { state.records.push(record); })) e.target.reset(); });
+function drawPhoto() { const pet = currentPet(); const photo = pet && pet.photo; $('photoArea').style.display = pet ? 'block' : 'none'; $('petPhoto').style.display = photo ? 'block' : 'none'; $('removePhoto').style.display = photo ? 'inline-block' : 'none'; if (photo) $('petPhoto').src = photo; else $('petPhoto').removeAttribute('src'); }
+$('removePhoto').addEventListener('click', () => { const pet = currentPet(); if (pet) commit(() => { delete pet.photo; }); });
+$('photoFile').addEventListener('change', e => { const file = e.target.files[0]; e.target.value = ''; const pet = currentPet(); if (!file || !pet) return; if (file.size > 20 * 1024 * 1024) { alert('Выберите фото размером до 20 МБ.'); return; } const id = pet.id; const url = URL.createObjectURL(file); const img = new Image(); img.onload = () => { URL.revokeObjectURL(url); try { const scale = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(img.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(img.naturalHeight * scale)); canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height); const data = canvas.toDataURL('image/jpeg', 0.75); const target = state.pets.find(p => p.id === id); if (target) commit(() => { target.photo = data; }); } catch (err) { alert('Не удалось обработать фото.'); } }; img.onerror = () => { URL.revokeObjectURL(url); alert('Не удалось открыть это фото.'); }; img.src = url; });
+
 render();
 </script></body></html>
