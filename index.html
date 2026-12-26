@@ -30,10 +30,35 @@ fieldset { margin: 0; padding: 0; border: 0; }
 .record h3 { margin: 0 0 4px; font-size: 17px; }
 .record p { margin: 5px 0; overflow-wrap: anywhere; }
 .record button { margin: 8px 8px 0 0; }
+/* Спокойное оформление черновика */
+:root { color: #193e2a; background: #f2f0e7; font-family: Arial, sans-serif; }
+body { background: #f2f0e7; color: #193e2a; }
+header.hero { background: #e9e7db; color: #14512e; padding: 30px 22px 36px; }
+header .hero-inner { max-width: 1040px; margin: 0 auto; display: grid; grid-template-columns: 1fr minmax(260px, 42%); gap: clamp(24px, 5vw, 72px); align-items: center; }
+.hero .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; margin: 0 0 20px; opacity: 1; }
+.hero h1 { font-size: clamp(42px, 7vw, 82px); line-height: .93; letter-spacing: -.05em; margin: 0 0 20px; font-weight: 800; }
+.hero .hero-subtitle { font-size: clamp(17px, 2vw, 22px); line-height: 1.35; max-width: 380px; opacity: 1; margin: 0 0 24px; }
+.hero-link { display: inline-block; background: #14512e; color: white; text-decoration: none; border-radius: 100px; padding: 13px 20px; font-weight: 700; }
+.hero-media { margin: 0; }
+.hero-media img { display: block; width: 100%; height: 340px; object-fit: cover; object-position: center 56%; border-radius: 70px 10px 70px 10px; }
+.hero-media figcaption { font-size: 11px; color: #53675b; margin-top: 7px; }
+.hero-media a { color: inherit; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 22px 56px; }
+section { background: #fbfaf4; border: 1px solid #dcdccf; border-radius: 24px; padding: clamp(20px, 3vw, 32px); margin: 0 0 16px; box-shadow: none; }
+h2 { color: #14512e; font-size: 25px; letter-spacing: -.03em; margin: 0 0 12px; }
+input, select, textarea { border: 1px solid #b7c5b8; background: #fffefa; color: #183d29; border-radius: 12px; padding: 12px; }
+button { background: #155533; color: white; border-radius: 100px; padding: 12px 20px; }
+button.secondary { color: #164b30; background: #e1eadb; }
+button.danger { color: #8b3635; background: #f8e9e2; }
+.help { color: #52695c; }
+.record { border-color: #d6ddd1; }
+:focus-visible { outline: 3px solid #e28036; outline-offset: 3px; }
+@media (max-width: 600px) { header.hero { padding: 28px 18px 24px; } header .hero-inner { grid-template-columns: 1fr; gap: 24px; } .hero .eyebrow { margin-bottom: 14px; } .hero h1 { font-size: clamp(40px, 11vw, 64px); } .hero-media img { height: 220px; border-radius: 48px 8px 48px 8px; } main { padding: 20px 16px 48px; } section { padding: 20px; } }
+:root { font-family: Manrope, system-ui, sans-serif; } .hero h1 { font-family: Rubik, system-ui, sans-serif; font-weight: 900; letter-spacing: -.045em; line-height: .96; } h2 { font-family: Rubik, system-ui, sans-serif; font-weight: 700; } .hero-subtitle { font-weight: 400; } button, input, select, textarea { font-family: inherit; } label { font-weight: 600; }
 </style>
-</head>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&amp;family=Rubik:wght@700;900&amp;display=swap" rel="stylesheet"></head>
 <body>
-    <header><div><h1>Здоровье питомцев</h1><p>Прививки и дегельминтизация в одном месте</p></div></header>
+    <header class="hero"><div class="hero-inner"><div class="hero-copy"><p class="eyebrow">Забота о питомцах</p><h1>Здоровье<br>питомцев</h1><p class="hero-subtitle">Прививки и дегельминтизация в одном месте</p><a class="hero-link" href="#petForm">К записям →</a></div><figure class="hero-media"><img src="pet-friends.jpg" alt="Собака и кот отдыхают вместе"><figcaption>Фото: Alec Favale / Unsplash</figcaption></figure></div></header>
     <main>
         <section><h2>Питомцы</h2>
             <form id="petForm" onreset="document.getElementById('otherType').style.display='none';document.getElementById('customType').required=false"><div class="grid">
@@ -51,11 +76,12 @@ fieldset { margin: 0; padding: 0; border: 0; }
 <label>Событие<select id="kind"><option>Прививка</option><option>Дегельминтизация</option></select></label>
 <label>Дата события<input id="eventDate" type="date" required></label>
 <label>Когда напомнить (необязательно)<input id="reminder" type="date"></label>
-</div><label>Примечание<textarea id="note" maxlength="500" placeholder="Например, название препарата"></textarea></label>
+</div><div id="wormHelp" hidden style="grid-column:1 / -1"><p class="help">Срок зависит от животного, препарата и цели обработки. Выберите его по инструкции или с ветеринаром: кнопки только рассчитывают дату.</p><div><button type="button" class="secondary" data-days="7">Через 7 дней</button> <button type="button" class="secondary" data-days="30">Через 30 дней</button> <button type="button" class="secondary" data-months="3">Через 3 месяца</button></div><p id="wormNotice" class="help" role="status"></p><p class="help">Примеры инструкций: <a href="https://mypetandi.elanco.com/ru/nashi-preparaty/drontal/drontal-dlja-koshek" target="_blank" rel="noopener noreferrer">Дронтал для кошек</a> · <a href="https://mypetandi.elanco.com/ru/nashi-preparaty/milbemax/milbemax-dlja-sobak" target="_blank" rel="noopener noreferrer">Мильбемакс для собак</a></p></div>
+<label>Примечание<textarea id="note" maxlength="500" placeholder="Например, название препарата"></textarea></label>
 <button type="submit">Сохранить запись</button></fieldset></form>
 </section>
 <section><h2>История</h2><p class="help" id="empty"></p><div id="records"></div></section>
-<p class="help">Данные хранятся только в этом браузере и не синхронизируются. Очистка данных браузера может удалить записи.</p>
+<p class="help">Без входа данные остаются в браузере. При входе уже сохранённые записи можно отдельно добавить в аккаунт. Несинхронизированные изменения могут пропасть при очистке данных браузера.</p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -80,4 +106,5 @@ $('removePhoto').addEventListener('click', () => { const pet = currentPet(); if 
 $('photoFile').addEventListener('change', e => { const file = e.target.files[0]; e.target.value = ''; const pet = currentPet(); if (!file || !pet) return; if (file.size > 20 * 1024 * 1024) { alert('Выберите фото размером до 20 МБ.'); return; } const id = pet.id; const url = URL.createObjectURL(file); const img = new Image(); img.onload = () => { URL.revokeObjectURL(url); try { const scale = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(img.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(img.naturalHeight * scale)); canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height); const data = canvas.toDataURL('image/jpeg', 0.75); const target = state.pets.find(p => p.id === id); if (target) commit(() => { target.photo = data; }); } catch (err) { alert('Не удалось обработать фото.'); } }; img.onerror = () => { URL.revokeObjectURL(url); alert('Не удалось открыть это фото.'); }; img.src = url; });
 
 render();
-</script></body></html>
+(() => { const kind = document.getElementById('kind'); const eventDate = document.getElementById('eventDate'); const reminder = document.getElementById('reminder'); const panel = document.getElementById('wormHelp'); const notice = document.getElementById('wormNotice'); const show = () => { panel.hidden = kind.value !== 'Дегельминтизация'; }; kind.addEventListener('change', show); document.getElementById('eventForm').addEventListener('reset', () => setTimeout(() => { show(); notice.textContent = ''; }, 0)); panel.addEventListener('click', e => { const button = e.target.closest('button[data-days], button[data-months]'); if (!button) return; if (!eventDate.value) { notice.textContent = 'Сначала укажите дату события'; eventDate.focus(); return; } const date = new Date(eventDate.value + 'T12:00:00Z'); if (!Number.isFinite(date.getTime())) { notice.textContent = 'Проверьте дату события'; return; } if (button.dataset.days) { date.setUTCDate(date.getUTCDate() + Number(button.dataset.days)); } else { const day = date.getUTCDate(); date.setUTCDate(1); date.setUTCMonth(date.getUTCMonth() + Number(button.dataset.months)); const last = new Date(date.getTime()); last.setUTCMonth(last.getUTCMonth() + 1, 0); date.setUTCDate(Math.min(day, last.getUTCDate())); } reminder.value = date.toISOString().slice(0, 10); notice.textContent = 'Дата рассчитана. Её можно изменить вручную.'; }); show(); })();
+</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8"></script><script src="account.js"></script></body></html>
