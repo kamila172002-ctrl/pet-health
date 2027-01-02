@@ -76,6 +76,23 @@ function when(r){
 }
 let month=today().slice(0,7),selected='',filter='',lastRoute='';
 function home(){
+  const upcoming=pending().filter(r=>alarm(r).slice(0,10)>=today()).slice(0,3);
+  const events=upcoming.length?`<ul class="lapy-events-list">${upcoming.map(r=>`<li><a href="#pet/${r.petId}"><span class="lapy-event-date">${esc(when(r))}</span><span><strong>${esc(r.kind)}</strong><small>${esc(pet(r.petId)?.name||'Питомец')}</small></span><span aria-hidden="true">↗</span></a></li>`).join('')}</ul>`:`<p class="lapy-empty">${state.pets.length?'Пока нет запланированных напоминаний. Добавьте их в записи питомца.':'Добавьте питомца, чтобы вести записи и планировать напоминания.'}</p>`;
+  return originalHome()+`
+  <section class="lapy-upcoming" aria-labelledby="lapy-upcoming-title">
+  <div class="lapy-section-head"><div><p class="lapy-eyebrow">Всё под рукой</p><h2 id="lapy-upcoming-title">Ближайшие события</h2></div><a href="#calendar">Открыть календарь <span aria-hidden="true">→</span></a></div>
+  ${events}
+  </section>
+  <section class="lapy-guide" aria-labelledby="lapy-guide-title">
+  <div class="lapy-section-head"><div><p class="lapy-eyebrow">Дневник заботы</p><h2 id="lapy-guide-title">Как это работает</h2></div><p>Всё важное о здоровье питомца — в одном месте</p></div>
+  <ol class="lapy-steps">
+  <li><div class="lapy-illustration" aria-hidden="true"><svg viewBox="0 0 96 72"><circle cx="48" cy="36" r="30" fill="#f5dfc5"/><path d="M34 45c0-8 8-13 14-13s14 5 14 13c0 6-5 9-9 7-3-1-7-1-10 0-4 2-9-1-9-7Z" fill="#b86a47"/><ellipse cx="32" cy="28" rx="5" ry="7" fill="#b86a47" transform="rotate(-25 32 28)"/><ellipse cx="42" cy="22" rx="5" ry="7" fill="#b86a47"/><ellipse cx="54" cy="22" rx="5" ry="7" fill="#b86a47"/><ellipse cx="64" cy="28" rx="5" ry="7" fill="#b86a47" transform="rotate(25 64 28)"/></svg></div><span class="lapy-step-no">01</span><h3>Добавьте питомца</h3><p>Укажите имя, вид и фотографию.</p></li>
+  <li><div class="lapy-illustration" aria-hidden="true"><svg viewBox="0 0 96 72"><circle cx="48" cy="36" r="30" fill="#dcebe0"/><rect x="28" y="13" width="40" height="47" rx="5" fill="#fffaf1" stroke="#416b58" stroke-width="2"/><path d="M38 28h20M38 35h20M38 42h12" stroke="#416b58" stroke-width="2" stroke-linecap="round"/><path d="M55 46v10m-5-5h10" stroke="#b86a47" stroke-width="3" stroke-linecap="round"/></svg></div><span class="lapy-step-no">02</span><h3>Соберите историю</h3><p>Записывайте прививки, осмотры и вес.</p></li>
+  <li><div class="lapy-illustration" aria-hidden="true"><svg viewBox="0 0 96 72"><circle cx="48" cy="36" r="30" fill="#f5e8c6"/><rect x="26" y="19" width="44" height="39" rx="5" fill="#fffaf1" stroke="#9b7942" stroke-width="2"/><path d="M26 29h44M37 15v8M59 15v8" stroke="#9b7942" stroke-width="3" stroke-linecap="round"/><circle cx="49" cy="43" r="9" fill="#e2b66b"/><path d="M49 38v5l4 3" fill="none" stroke="#fffaf1" stroke-width="2" stroke-linecap="round"/></svg></div><span class="lapy-step-no">03</span><h3>Следите за датами</h3><p>Ставьте напоминания и смотрите календарь.</p></li>
+  </ol></section>`;
+}
+
+function originalHome(){
  const name=member?.user_metadata?.name,hr=new Date().getHours();
  const greet=(hr<5?'Доброй ночи':hr<12?'Доброе утро':hr<18?'Добрый день':'Добрый вечер')+(name?', '+esc(name):'')+'!';
  const n=pending().filter(r=>r.reminder.startsWith(today())).length;
