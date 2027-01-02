@@ -1,9 +1,21 @@
 (() => {
     'use strict';
     const URL = 'https://anlxihexciiyfgywcpjc.supabase.co', PUBLIC_KEY = 'sb_publishable_UcDDCHMQOgcwZnbtm0-lDw_0jVxk6wL';
-const client=window.supabase?.createClient(URL,PUBLIC_KEY),redirectTo=location.origin==='https://mylapy.pages.dev'?'https://mylapy.pages.dev/':'https://kamila172002-ctrl.github.io/pet-health/';
+// A publishable key is intentionally public; database RLS must enforce all permissions.
+async function boundedFetch(input,options={}){
+ const controller=new AbortController(),signal=options.signal||input?.signal;
+ const abort=()=>controller.abort();
+ if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
+ const timeout=setTimeout(abort,15000);
+ try{return await fetch(input,{...options,signal:controller.signal})}
+ finally{clearTimeout(timeout);signal?.removeEventListener('abort',abort)}
+}
+// Account access is restricted to the two intended HTTPS deployments. Other hosts
+// (including branch previews) are guest-only, so tests cannot touch production.
+const trustedOrigin=['https://mylapy.pages.dev','https://kamila172002-ctrl.github.io'].includes(location.origin);
+const client=trustedOrigin?window.supabase?.createClient(URL,PUBLIC_KEY,{global:{fetch:boundedFetch}}):null,redirectTo=location.origin==='https://mylapy.pages.dev'?'https://mylapy.pages.dev/':'https://kamila172002-ctrl.github.io/pet-health/';
 const notice=t=>$('notice').textContent=t;
-let generation=0,cacheKey='',version=null,base=null,dirty=false,busy=false,snapshot=null,timer,conflict=null,initialized=false,imported=false;
+let generation=0,cacheKey='',version=null,base=null,dirty=false,busy=false,snapshot=null,timer,conflict=null,initialized=false,imported=false,failures=0,nextAttempt=0,authBusy=false,lastAuthAction=0,blocked=false;
 const norm=v=>v&&typeof v==='object'?Array.isArray(v)?v.map(norm):Object.fromEntries(Object.keys(v).sort().map(k=>[k,norm(v[k])])):v;
 const same=(a,b)=>JSON.stringify(norm(a))===JSON.stringify(norm(b));
 const cache=(payload,ver,changed,origin)=>JSON.stringify(member?{payload,version:ver,dirty:changed,base:changed?origin:null}:payload);
@@ -13,11 +25,17 @@ function persist(payload,ver,changed,origin){
  localStorage.setItem(cacheKey,next);snapshot=next;
  state=payload;version=ver;dirty=changed;base=origin;
 }
-function schedule(delay=350){clearTimeout(timer);timer=setTimeout(()=>sync(),delay)}
+function schedule(delay=350){clearTimeout(timer);timer=setTimeout(()=>sync(),Math.max(delay,nextAttempt-Date.now()))}
+function retryLater(){failures=Math.min(6,failures+1);nextAttempt=Date.now()+Math.min(60000,2000*2**failures);schedule()}
+async function authAction(fn,throttle=true){
+ if(authBusy||throttle&&Date.now()-lastAuthAction<2000)fail('Подождите несколько секунд и повторите.');
+ authBusy=true;lastAuthAction=Date.now();
+ try{return await fn()}finally{authBusy=false}
+}
 function reloadCache(){
  const raw=localStorage.getItem(cacheKey),c=raw===null?null:JSON.parse(raw);
  const data=raw===null?blank():member?c.payload:c;
- if(!validState(data)||member&&raw!==null&&typeof c.dirty!=='boolean')throw Error();
+ if(!validState(data)||member&&raw!==null&&(typeof c.dirty!=='boolean'||!(c.version==null||(Number.isSafeInteger(c.version)&&c.version>=0))||c.dirty&&c.base!=null&&!validState(c.base)))throw Error();
  snapshot=raw;state=data;version=member?c?.version??null:null;dirty=!!member&&!!c?.dirty;
  base=dirty?c.base||null:data;
 }
@@ -27,7 +45,7 @@ function commit(fn){
  const next=structuredClone(state);fn(next);
  if(!validState(next))throw Error();
  persist(next,version,!!member,base);
- if(member)schedule();render();return true;
+ if(member){blocked=false;schedule()}render();return true;
  }catch{alert('Не удалось сохранить. Проверьте поля, свободное место и изменения в других вкладках.');return false}
 }
 window.commit=commit;
@@ -78,7 +96,7 @@ function offerImport(){
  }catch{}
 }
 async function sync(){
- if(!member||busy||conflict||!cacheKey||$('modal').open&&!dirty)return;
+ if(!member||busy||blocked||conflict||!cacheKey||$('modal').open&&!dirty||Date.now()<nextAttempt)return;
  const g=generation,id=member.id;busy=true;
  try{
  if(!navigator.onLine)throw Error();
@@ -91,16 +109,17 @@ async function sync(){
  if(g!==generation)return;
  if(res.error&&res.error.code!=='23505')throw res.error;
  if(res.data){
+ if(!Number.isSafeInteger(res.data.version)||res.data.version<0||version!==null&&res.data.version<=version)throw Error('version');
  if(localStorage.getItem(cacheKey)!==snapshot){reloadCache();render();schedule();return}
  persist(state,res.data.version,!same(sent,state),sent);
- notice('');if(dirty)schedule();else offerImport();return;
+ failures=0;nextAttempt=0;notice('');if(dirty)schedule();else offerImport();return;
  }}
  if(ready&&!dirty){
  const check=await client.from('pet_health_state').select('version').eq('user_id',id).maybeSingle();
  if(g!==generation)return;
  if(check.error)throw check.error;
  if(dirty){schedule();return}
- if((check.data?.version??null)===version){notice('');offerImport();return}
+ if((check.data?.version??null)===version){failures=0;nextAttempt=0;notice('');offerImport();return}
  }
  const res=await client.from('pet_health_state').select('payload,version').eq('user_id',id).maybeSingle();
  if(g!==generation)return;
@@ -109,25 +128,33 @@ async function sync(){
  if(!validState(remote)||res.data&&!Number.isSafeInteger(ver))throw Error();
  if($('modal').open&&ready){schedule(2500);return}
  if(dirty){
- if(version===ver){schedule();return}
+ if(version===ver){retryLater();return}
  if(!base&&!same(remote,state)){
  conflict={remote,ver};$('conflict').hidden=false;notice('Сохранены разные версии старого дневника. Выберите нужную.');return}
  reconcile(remote,ver);if(conflict)return;
  }else if(!ready||ver!==version||!same(remote,state)){
  persist(remote,ver,false,remote);ready=true;render()
  }
- notice('');offerImport()
+ failures=0;nextAttempt=0;notice('');offerImport()
  }catch(e){
- if(g===generation){notice(!ready?'Дневник пока недоступен. Повторим загрузку автоматически.':dirty?'Изменения на устройстве. Повторим сохранение автоматически.':'Сейчас показаны данные с устройства. Связь с аккаунтом временно недоступна.');schedule(7000)}
+ if(g===generation){
+ if(['42501','22023','23514','PGRST301','PGRST302'].includes(e?.code)||e?.message==='version'){blocked=true;notice('Облачное сохранение приостановлено. Записи на устройстве не перезаписаны. Скачайте копию дневника и обратитесь к администратору.');return}
+ notice(!ready?'Дневник пока недоступен. Повторим загрузку автоматически.':dirty?'Изменения на устройстве. Повторим сохранение автоматически.':'Сейчас показаны данные с устройства. Связь с аккаунтом временно недоступна.');retryLater()}
  }finally{if(g===generation)busy=false}
 }
 function activate(user){
  if(initialized&&member?.id===user?.id){member=user;render();return}
- initialized=true;generation++;clearTimeout(timer);busy=false;dirty=false;ready=false;imported=false;conflict=null;
- $('modal').close();$('conflict').hidden=true;notice('');state=blank();member=user;cacheKey=user?'pet-health-account-v1-'+user.id:key;
+ initialized=true;generation++;clearTimeout(timer);busy=false;failures=0;nextAttempt=0;blocked=false;dirty=false;ready=false;imported=false;conflict=null;
+ $('modal').close();$('conflict').hidden=true;notice('');state=blank();member=user;$('clearGuest').hidden=!!user;cacheKey=user?'pet-health-account-v1-'+user.id:key;
  $('account').textContent=user?.user_metadata?.name||(user?'Профиль':'Войти');
  try{reloadCache();ready=!user||snapshot!==null;if(!user&&!client)notice('Вход временно недоступен. Открыт гостевой режим.');render();if(user)sync()}
- catch{cacheKey='';render();notice('Не удалось открыть данные браузера. Перезапись заблокирована.')}
+ catch{
+ const recoveryKey=cacheKey;cacheKey='';render();
+ notice('Не удалось открыть данные браузера. Перезапись заблокирована. ');
+ const b=document.createElement('button');b.type='button';b.textContent='Скачать локальную копию';
+ b.onclick=()=>{try{if((user?.id||null)!==(member?.id||null))return;const raw=localStorage.getItem(recoveryKey);if(raw!==null)download(raw,'lapy-recovery.json','application/json;charset=utf-8')}catch{notice('Не удалось прочитать локальную копию.')}};
+ $('notice').append(b);
+ }
 }
 window.addEventListener('storage',e=>{if(e.key!==cacheKey||e.newValue===snapshot)return;
  if($('modal').open){notice('Данные изменились в другой вкладке. Закройте форму и повторите изменение.');return}
@@ -137,23 +164,24 @@ addEventListener('online',()=>schedule(10));addEventListener('focus',()=>schedul
 setInterval(()=>{if(!document.hidden)sync()},20000);
 setInterval(()=>{if(ready&&!$('modal').open)render()},60000);
 
-const pass=(id,t,auto='new-password')=>field(t,id,'',`required type="password" autocomplete="${auto}" minlength="6"`);
+const pass=(id,t,auto='new-password')=>field(t,id,'',`required type="password" autocomplete="${auto}" minlength="${auto==='current-password'?1:12}" maxlength="128"`);
 function login(signup=false){
  modal(signup?'Регистрация':'Вход', (signup?field('Ваше имя','owner','','required autocomplete="given-name" maxlength="40"'):'')+
- field('Электронная почта','email','','required type="email" autocomplete="email"')+pass('password','Пароль',signup?'new-password':'current-password')+(signup?pass('confirmPass','Повторите пароль'):'')+
+ field('Электронная почта','email','','required type="email" autocomplete="email" maxlength="254"')+pass('password','Пароль',signup?'new-password':'current-password')+(signup?pass('confirmPass','Повторите пароль'):'')+
  `<div class="actions">${saveBtn(signup?'Создать аккаунт':'Войти')}${btn(signup?'login':'signup',signup?'Уже есть аккаунт':'Регистрация')}${signup?'':btn('forgot','Забыли пароль?')}</div>`,async()=>{
  const email=$('email').value.trim(),password=$('password').value,name=$('owner')?.value.trim();
- if(signup&&!name)fail('Укажите имя.');
+ if(signup&&(!name||name.length>40))fail('Укажите имя до 40 символов.');
+ if(email.length>254||password.length>128||signup&&(password.length<12||new TextEncoder().encode(password).length>72))fail('Для нового пароля нужно не менее 12 символов и не более 72 байт.');
  if(signup&&password!==$('confirmPass').value)fail('Пароли не совпадают.');
- const r=signup?await client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo,data:{name}}}):await client.auth.signInWithPassword({email,password});
+ const r=await authAction(()=>signup?client.auth.signUp({email,password,options:{emailRedirectTo:redirectTo,data:{name}}}):client.auth.signInWithPassword({email,password}));
  if(r.error)fail('Не удалось войти или создать аккаунт. Проверьте почту и пароль.');
  if(r.data.session){$('modal').close();activate(r.data.session.user)}else modal('Проверьте почту','<p>Подтвердите адрес по ссылке из письма.</p>'+btn('login','Войти'))
  });
 }
 function settings(){
- modal('Настройки',`<p>${esc(member.email)}</p>`+field('Ваше имя','owner',member.user_metadata?.name,'required maxlength="40"')+saveBtn('Сохранить имя')+'<div class="actions">'+btn('password','Изменить пароль')+btn('logout','Выйти','','danger')+'</div>',async()=>{
- const name=$('owner').value.trim();if(!name)fail('Введите имя.');
- const r=await client.auth.updateUser({data:{name}});if(r.error)fail('Имя не сохранено. Проверьте соединение.');
+ modal('Настройки',`<p>${esc(member.email)}</p>`+field('Ваше имя','owner',member.user_metadata?.name,'required maxlength="40"')+saveBtn('Сохранить имя')+'<div class="actions">'+btn('password','Изменить пароль')+btn('exportDiary','Скачать дневник')+btn('logout','Выйти','','danger')+'</div>',async()=>{
+ const name=$('owner').value.trim(),id=member?.id;if(!name||name.length>40)fail('Введите имя до 40 символов.');
+ const r=await authAction(()=>client.auth.updateUser({data:{name}}));if(member?.id!==id)return;if(r.error)fail('Имя не сохранено. Проверьте соединение.');
  member=r.data.user;$('modal').close();render()
  })
 }
@@ -161,18 +189,29 @@ function password(){
  modal('Новый пароль',pass('password','Пароль')+pass('confirmPass','Повторите пароль')+'<div hidden id="confirmCode">'+field('Код из письма','nonce','','autocomplete="one-time-code"')+'</div>'+saveBtn(),async()=>{
  const password=$('password').value,nonce=$('nonce').value.trim();
  if(password!==$('confirmPass').value)fail('Пароли не совпадают.');
- const r=await client.auth.updateUser(nonce?{password,nonce}:{password});
+ if(password.length<12||new TextEncoder().encode(password).length>72)fail('Новый пароль: не менее 12 символов и не более 72 байт.');
+ const id=member?.id;const r=await authAction(()=>client.auth.updateUser(nonce?{password,nonce}:{password}));if(member?.id!==id)return;
  if(r.error?.code==='reauthentication_needed'){const send=await client.auth.reauthenticate();if(send.error)throw send.error;$('confirmCode').hidden=false;fail('Введите код из письма.')}
  if(r.error)fail('Пароль не изменён. Проверьте код или запросите новую ссылку.');
  modal('Пароль изменён','<p>Для следующего входа используйте новый пароль.</p>')
  })
 }
-Object.assign(actions,{login:()=>login(),signup:()=>login(true),password,
- forgot:async()=>{if(!$('email').reportValidity())return;try{const r=await client.auth.resetPasswordForEmail($('email').value.trim(),{redirectTo});if(r.error)throw r.error;modal('Проверьте почту','<p>Если адрес зарегистрирован, придёт ссылка для смены пароля.</p>')}catch{$('error').textContent='Письмо не отправлено. Повторите позже.'}},
+Object.assign(actions,{exportDiary:()=>{if(!ready)return;download(JSON.stringify(state,null,2),'lapy-diary.json','application/json;charset=utf-8')},login:()=>login(),signup:()=>login(true),password,
+ forgot:async()=>{if(!$('email').reportValidity())return;try{const r=await authAction(()=>client.auth.resetPasswordForEmail($('email').value.trim(),{redirectTo}));if(r.error)throw r.error;modal('Проверьте почту','<p>Если адрес зарегистрирован, придёт ссылка для смены пароля.</p>')}catch{$('error').textContent='Письмо не отправлено. Повторите позже.'}},
  logout:async()=>{if(dirty&&!confirm('Есть несохранённые в облаке изменения. Они останутся на этом устройстве. Выйти?'))return;
- try{const r=await client.auth.signOut({scope:'local'});if(r.error)throw r.error;activate(null);location.hash='home'}catch{$('error').textContent='Не удалось выйти. Повторите позже.'}}
+ try{const k=cacheKey,raw=snapshot,keep=dirty||busy||conflict;
+ const r=await authAction(()=>client.auth.signOut({scope:'local'}),false);if(r.error)throw r.error;
+ let cleanFailed=false;try{if(!keep&&k&&localStorage.getItem(k)===raw){localStorage.removeItem(k);localStorage.removeItem(k+'-imported')}}catch{cleanFailed=true}
+ activate(null);location.hash='home';if(cleanFailed)notice('Вы вышли, но не удалось очистить локальную копию. Очистите данные сайта в настройках браузера.')}catch{$('error').textContent='Не удалось выйти. Повторите позже.'}}
 });
 $('account').onclick=()=>member?settings():login();
+$('exportDiary').onclick=()=>actions.exportDiary();
+$('clearGuest').onclick=()=>{
+ if(member||!ready||cacheKey!==key)return;
+ if(confirm('Удалить все гостевые записи из этого браузера? Сначала скачайте копию, если они нужны.')){
+   if(commit(s=>{s.pets=[];s.records=[];s.current=''}))location.hash='home'
+ }
+};
 if(client){
  client.auth.onAuthStateChange((event,session)=>setTimeout(()=>{
  if(['INITIAL_SESSION','SIGNED_IN','SIGNED_OUT','USER_UPDATED','PASSWORD_RECOVERY'].includes(event)){

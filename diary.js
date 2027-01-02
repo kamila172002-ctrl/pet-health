@@ -4,23 +4,39 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const blank=()=>({pets:[],records:[],current:''});
 let state=blank(),member=null,ready=false;
 function validDate(s){
-  if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d$/.test(s))return false;
+  if(typeof s!=='string'||!/^\d{4}-\d\d-\d\d$/.test(s)||s.startsWith('0000'))return false;
   const d=new Date(s+'T00:00Z');
   return Number.isFinite(+d)&&d.toISOString().slice(0,10)===s;
 }
+// Limits are mirrored in the proposed database migration. The backend remains authoritative.
+const limits=Object.freeze({bytes:2*1024*1024,pets:50,records:2000,weights:2000,photo:1000000});
 function validState(s){
-  if(!s||!Array.isArray(s.pets)||!Array.isArray(s.records))return false;
+  if(!s||typeof s!=='object'||Array.isArray(s)||!Array.isArray(s.pets)||!Array.isArray(s.records)||
+     s.pets.length>limits.pets||s.records.length>limits.records)return false;
   const pets=new Set(), records=new Set();
+  const plain=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+  const allowed=(v,keys)=>Object.keys(v).every(k=>keys.includes(k));
   function unique(set,id){
     if(typeof id!=='string'||!/^[\w-]{1,100}$/.test(id)||set.has(id))return false;
     set.add(id);return true;
   }
   const str=(v,n)=>typeof v==='string'&&v.length<=n;
-  return s.pets.every(p=>p&&unique(pets,p.id)&&str(p.breed??'',80)&&str(p.sex??'',60)&&(!p.birth||validDate(p.birth))&&str(p.name,60)&&p.name.trim()&&str(p.type??'',60)&&
-    (p.photo==null||p.photo===''||(str(p.photo,2000000)&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photo))))&&
-  s.records.every(r=>r&&unique(records,r.id)&&pets.has(r.petId)&&str(r.kind,100)&&r.kind.trim()&&
-    validDate(r.date)&&str(r.note??'',500)&&(r.reminder==null||r.reminder===''||(str(r.reminder,16)&&validDate(r.reminder.slice(0,10))&&
-    (r.reminder.length===10||/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(r.reminder.slice(10))))));
+  const optionalBool=v=>v==null||typeof v==='boolean';
+  const goodWeights=v=>v==null||(plain(v)&&Object.keys(v).length<=limits.weights&&
+    Object.entries(v).every(([d,w])=>validDate(d)&&typeof w==='number'&&Number.isFinite(w)&&w>0&&w<=10000));
+  if(!allowed(s,['pets','records','current'])||!(s.current==null||str(s.current,100)))return false;
+  if(!s.pets.every(p=>plain(p)&&allowed(p,['id','name','type','breed','sex','birth','approx','photo','weights'])&&
+    unique(pets,p.id)&&str(p.breed??'',80)&&str(p.sex??'',60)&&
+    (p.birth==null||p.birth===''||validDate(p.birth))&&str(p.name,60)&&p.name.trim()&&
+    str(p.type??'',60)&&optionalBool(p.approx)&&goodWeights(p.weights)&&
+    (p.photo==null||p.photo===''||(str(p.photo,limits.photo)&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photo)))))return false;
+  if(!s.records.every(r=>plain(r)&&allowed(r,['id','petId','kind','date','note','reminder','period','done'])&&
+    unique(records,r.id)&&pets.has(r.petId)&&str(r.kind,100)&&r.kind.trim()&&
+    validDate(r.date)&&str(r.note??'',500)&&optionalBool(r.done)&&
+    (r.period==null||['7','30','90','180','365','manual',''].includes(r.period))&&
+    (r.reminder==null||r.reminder===''||(str(r.reminder,16)&&validDate(r.reminder.slice(0,10))&&
+    (r.reminder.length===10||/^T(?:[01]\d|2[0-3]):[0-5]\d$/.test(r.reminder.slice(10)))))))return false;
+  try{return new TextEncoder().encode(JSON.stringify(s)).length<=limits.bytes}catch{return false}
 }
 
 function download(content,name,type){
@@ -123,8 +139,9 @@ function render(){
 window.onhashchange=()=>{$('modal').close();render()};
 function modal(title,html,submit){
  $('error').textContent='';$('panel').innerHTML=`<h2>${esc(title)}</h2><form id="form">${html}</form>`;
- $('form').onsubmit=async e=>{e.preventDefault();const form=e.target,b=form.querySelector('[type=submit]');if(b)b.disabled=true;
- try{await submit?.(new FormData(form))}catch(err){$('error').textContent=err.user||'Не получилось сохранить. Проверьте подключение и попробуйте снова.'}finally{if(b)b.disabled=false}};
+ $('form').onsubmit=async e=>{e.preventDefault();const form=e.target,b=form.querySelector('[type=submit]');
+ if(form.dataset.busy==='1')return;form.dataset.busy='1';if(b)b.disabled=true;
+ try{await submit?.(new FormData(form))}catch(err){if(form.isConnected&&$('modal').open)$('error').textContent=err?.user||'Не получилось сохранить. Проверьте подключение и попробуйте снова.'}finally{delete form.dataset.busy;if(b)b.disabled=false}};
  if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0;
 }
 document.querySelector('nav a[href="#calendar"]').onclick=()=>{selected='';month=today().slice(0,7);if(route()==='calendar')render()};
@@ -144,7 +161,7 @@ function petForm(p){
  <label>Пол<select id="sex">${opt(['Неизвестен','Самец','Самка'],p?.sex)}</select></label>
  ${field('Дата рождения','birth',p?.birth,`type="date" min="1800-01-01" max="${today()}"`)}${weightField(w)}</div>
  <label><input type="checkbox" id="approx" ${p?.approx?'checked':''}> Дата рождения приблизительная</label>
- <label>Фото питомца<input type="file" accept="image/*" id="photo"></label><img id="preview" style="max-height:120px;max-width:100%;border-radius:20px" alt="Предпросмотр"><button class="soft" id="removePhoto" type="button">Убрать фото</button>
+ <label>Фото питомца<input type="file" accept="image/jpeg,image/png,image/webp" id="photo"></label><img id="preview" style="max-height:120px;max-width:100%;border-radius:20px" alt="Предпросмотр"><button class="soft" id="removePhoto" type="button">Убрать фото</button>
  <p class="muted">Обязательны кличка и вид. Остальные сведения можно добавить позже.</p><div class="actions">${saveBtn()}${p?btn('delPet','Удалить питомца',p.id,'danger'):''}</div>`,()=>{
  if(processing)fail('Дождитесь обработки фото.');
  const name=$('petName').value.trim(),type=$('type').value.trim(),kg=$('kg').value.trim();
@@ -162,12 +179,14 @@ function petForm(p){
  $('photo').onchange=async e=>{
  const file=e.target.files[0],n=++serial;if(!file){processing=false;return}processing=true;
  try{
- if(file.size>20971520)throw Error();
- const img=await createImageBitmap(file),canvas=document.createElement('canvas'),scale=Math.min(1,850/Math.max(img.width,img.height));
+ if(file.size>10485760||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error();
+ const img=await createImageBitmap(file);
+ if(img.width*img.height>25000000){img.close();throw Error()}
+ const canvas=document.createElement('canvas'),scale=Math.min(1,850/Math.max(img.width,img.height));
  canvas.width=Math.max(1,img.width*scale);canvas.height=Math.max(1,img.height*scale);
  canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);img.close();
- if(n===serial&&e.target.isConnected){photo=canvas.toDataURL('image/jpeg',.79);preview();$('error').textContent=''}
- }catch{if(e.target.isConnected)$('error').textContent='Выберите другое фото до 20 МБ.'}finally{if(n===serial)processing=false}
+ if(n===serial&&e.target.isConnected){const nextPhoto=canvas.toDataURL('image/jpeg',.79);if(nextPhoto.length>limits.photo)throw Error();photo=nextPhoto;preview();$('error').textContent=''}
+ }catch{if(e.target.isConnected)$('error').textContent='Выберите JPEG, PNG или WebP до 10 МБ и 25 мегапикселей.'}finally{if(n===serial)processing=false}
  };
 }
 const intervals={'7':'Через неделю','30':'Через месяц','90':'Через 3 месяца','180':'Через полгода','365':'Через год',manual:'Своя дата'};
@@ -225,7 +244,11 @@ const actions={
  weight:id=>modal('Взвешивание',field('Дата','wd',today(),`required type="date" max="${today()}"`)+weightField('')+saveBtn(),()=>{const d=$('wd').value,w=checkWeight($('kg').value.trim());if(pet(id).weights?.[d]&&!confirm('Заменить вес за эту дату?'))return;if(commit(s=>{const p=s.pets.find(x=>x.id===id);p.weights={...p.weights,[d]:w}}))$('modal').close()}),
  delWeight:d=>confirm('Удалить взвешивание?')&&commit(s=>{delete s.pets.find(p=>p.id===current().id).weights[d]})
 };
-document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)actions[b.dataset.act]?.(b.dataset.id)});
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');if(!b||!Object.hasOwn(actions,b.dataset.act))return;
+ try{Promise.resolve(actions[b.dataset.act](b.dataset.id)).catch(()=>{if($('modal').open)$('error').textContent='Действие не выполнено. Попробуйте позже.';else $('notice').textContent='Действие не выполнено. Обновите страницу.'})}
+ catch{ $('notice').textContent='Данные изменились. Обновите страницу.' }
+});
 
 
 
