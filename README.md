@@ -60,10 +60,17 @@
 | [supabase.js](supabase.js) | Клиентская библиотека Supabase. |
 | [worker.js](worker.js) | Кеширование ресурсов для работы при перебоях соединения. |
 | [pet-friends.jpg](pet-friends.jpg) | Изображение главной страницы. |
-| [LICENSE](LICENSE) | Уведомление об авторских правах. |
+| [LICENSE](LICENSE) | GNU Affero General Public License v3.0. |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Лицензии и авторские права сторонних материалов. |
 
 ## License / Лицензия
 
-Copyright © 2026 kamila172002-ctrl. All rights reserved.
+Copyright © 2026 kamila172002-ctrl.
 
-See the [LICENSE](LICENSE) file for the terms governing use of this project.
+Оригинальный исходный код проекта «Лапы» распространяется по лицензии **GNU Affero General Public License v3.0 (AGPL-3.0-only)**. Полный текст: [LICENSE](LICENSE).
+
+Лицензия разрешает использовать, изучать, изменять и распространять код, в том числе в коммерческих целях, при соблюдении её условий. При распространении модифицированных версий применяются требования AGPL; если модифицированная версия доступна пользователям по сети, им должна быть предоставлена возможность получить соответствующий исходный код (раздел 13).
+
+Сторонние компоненты, включая Supabase JS, встроенный шрифт Nunito и фотографию, сохраняют свои оригинальные условия использования и не перелицензируются под AGPL. Подробнее: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Исходный код: [github.com/kamila172002-ctrl/pet-health](https://github.com/kamila172002-ctrl/pet-health).
