@@ -1,5 +1,5 @@
-const cache='pet-diary-52';
-const urls=['./','./index.html','./style.css?v=52','./supabase.js','./diary.js?v=52','./account.js?v=52','./pet-friends.jpg'];
+const cache='pet-diary-53';
+const urls=['./','./index.html','./style.css?v=53','./supabase.js','./diary.js?v=53','./account.js?v=52','./pet-friends.jpg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(cache).then(c=>c.addAll(urls.map(path=>new Request(path,{cache:"reload"})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch',e=>{
